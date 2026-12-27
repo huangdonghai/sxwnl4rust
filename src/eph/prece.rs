@@ -136,38 +136,28 @@ impl Prece {
     ];
     /// 岁差计算
     pub fn prece(t: f64, sc: &str, mx: &str) -> f64 {
-        let (n, _p) = match mx {
-            "IAU1976" => (4, "IAU1976"),
-            "IAU2000" => (6, "IAU2000"),
-            "P03" => (6, "P03"),
-            _ => (6, "P03"), // 默认使用P03
-        };
-
         // 获取岁差量索引
         let sc_idx = "fi w  P  Q  E  x  pi II p  th Z  z "
             .find(&format!("{} ", sc))
             .unwrap_or(0)
             / 3;
 
-        // 计算岁差
-        let mut tn = 1.0;
-        let mut c = 0.0;
-
-        for _i in 0..n {
-            match mx {
-                "IAU1976" => {
-                    c += Self::PRECE_TAB_IAU1976[sc_idx].0 * tn;
-                }
-                "IAU2000" => {
-                    c += Self::PRECE_TAB_IAU2000[sc_idx].0 * tn;
-                }
-                _ => {
-                    // P03
-                    c += Self::PRECE_TAB_P03[sc_idx].0 * tn;
-                }
+        // 计算岁差：系数按 t 的幂依次排列
+        let c = match mx {
+            "IAU1976" => {
+                let r = Self::PRECE_TAB_IAU1976[sc_idx];
+                ((r.3 * t + r.2) * t + r.1) * t + r.0
             }
-            tn *= t;
-        }
+            "IAU2000" => {
+                let r = Self::PRECE_TAB_IAU2000[sc_idx];
+                ((((r.5 * t + r.4) * t + r.3) * t + r.2) * t + r.1) * t + r.0
+            }
+            _ => {
+                // P03
+                let r = Self::PRECE_TAB_P03[sc_idx];
+                ((((r.5 * t + r.4) * t + r.3) * t + r.2) * t + r.1) * t + r.0
+            }
+        };
 
         c / RAD
     }
@@ -242,5 +232,29 @@ impl Prece {
         r[0] -= Self::prece(t, "fi", mx);
         r[0] = rad2mrad(r[0]);
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn p03_precession_uses_every_polynomial_term() {
+        let t = -9.4633;
+        let th = Prece::prece(t, "th", "P03").to_degrees();
+        assert!((th + 5.27).abs() < 0.01, "th {th}");
+        assert!(Prece::prece(t, "Z", "P03").abs() > 0.01);
+        assert_eq!(Prece::prece(0.0, "th", "P03"), 0.0);
+    }
+
+    #[test]
+    fn precession_round_trips_between_j2000_and_date() {
+        let t = -9.4633;
+        let eq = [0.6_f64, 0.2, 1.0];
+        let date = Prece::cdllr_j2d(t, &eq, "P03");
+        let back = Prece::cdllr_d2j(t, &date, "P03");
+        assert!(rad2mrad(back[0] - eq[0]).abs() < 1e-10);
+        assert!((back[1] - eq[1]).abs() < 1e-10);
     }
 }
